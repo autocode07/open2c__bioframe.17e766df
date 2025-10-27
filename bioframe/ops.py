@@ -1746,7 +1746,6 @@ def sort_bedframe(
         out_df.sort_values([ck1, sk1, ek1], inplace=True)
 
     else:
-        ckv, skv, ekv = _get_default_colnames() if cols_view is None else cols_view
         view_df = construction.make_viewframe(
             view_df, view_name_col=view_name_col, cols=[ckv, skv, ekv]
         ).rename(columns=dict(zip([ckv, skv, ekv], [ck1, sk1, ek1])))
@@ -1754,7 +1753,6 @@ def sort_bedframe(
         if df_view_col is None:
             if _verify_columns(out_df, ["view_region"], return_as_bool=True):
                 raise ValueError("column view_region already exists in input df")
-            df_view_col = "view_region"
             out_df = assign_view(
                 out_df,
                 view_df,
@@ -1778,15 +1776,8 @@ def sort_bedframe(
                 raise ValueError(
                     "intervals in df not cataloged in view_df, cannot sort by view"
                 )
-
-        view_cat = pd.CategoricalDtype(
-            categories=view_df[view_name_col].values, ordered=True
-        )
         out_df[df_view_col] = out_df[df_view_col].astype({df_view_col: view_cat})
         out_df.sort_values([df_view_col, ck1, sk1, ek1], inplace=True)
-
-    # make sure no columns get appended and dtypes are preserved
-    out_df = out_df[df.columns].astype(df.dtypes)
 
     if reset_index:
         out_df.reset_index(inplace=True, drop=True)
