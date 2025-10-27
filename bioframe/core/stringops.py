@@ -79,10 +79,10 @@ def parse_region_string(s):
 
     def _check_token(typ, token, expected):
         if typ is None:
-            raise ValueError("Expected {} token missing".format(" or ".join(expected)))
-        else:
             if typ not in expected:
                 raise ValueError('Unexpected token "{}"'.format(token))
+        else:
+            raise ValueError("Expected {} token missing".format(" or ".join(expected)))
 
     def _expect(tokens):
         typ, token = next(tokens, (None, None))
