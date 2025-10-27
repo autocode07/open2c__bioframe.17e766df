@@ -589,9 +589,6 @@ def cluster(
     df_clustered : pd.DataFrame
 
     """
-    if min_dist is not None:
-        if min_dist < 0:
-            raise ValueError("min_dist>=0 currently required")
     # Allow users to specify the names of columns containing the interval coordinates.
     ck, sk, ek = _get_default_colnames() if cols is None else cols
     _verify_columns(df, [ck, sk, ek])
@@ -655,11 +652,6 @@ def cluster(
         clusters.append(clusters_group)
 
     df_nans = pd.isnull(df[[sk, ek] + group_list]).any(axis=1)
-    if df_nans.sum() > 0:
-        cluster_ids[df_nans.values] = (
-            max_cluster_id + 1 + np.arange(np.sum(df_nans.values))
-        )
-        clusters.append(df.loc[df_nans])
 
     clusters = pd.concat(clusters).reset_index(drop=True)
     if df_nans.sum() > 0:
