@@ -365,20 +365,9 @@ def _overlap_intidxs(df1, df2, how="left", cols1=None, cols2=None, on=None):
     return overlap_intidxs
 
 
-def overlap(
-    df1,
-    df2,
-    how="left",
-    return_input=True,
-    return_index=False,
-    return_overlap=False,
-    suffixes=("", "_"),
-    keep_order=None,
-    cols1=None,
-    cols2=None,
-    on=None,
-):
-
+def overlap(df1, df2, how='left', return_input=True, return_index=False,
+    return_overlap=False, suffixes=('', '_'), keep_order=None, cols1=None,
+    cols2=None, on=None):
     """
     Find pairs of overlapping genomic intervals.
 
@@ -428,115 +417,129 @@ def overlap(
     df_overlap : pandas.DataFrame
 
     """
-
+    # Get column names
     ck1, sk1, ek1 = _get_default_colnames() if cols1 is None else cols1
     ck2, sk2, ek2 = _get_default_colnames() if cols2 is None else cols2
-    checks.is_bedframe(df1, raise_errors=True, cols=[ck1, sk1, ek1])
-    checks.is_bedframe(df2, raise_errors=True, cols=[ck2, sk2, ek2])
-
-    if (how == "left") and (keep_order is None):
-        keep_order = True
-    if (how != "left") and (keep_order is True):
-        raise ValueError("keep_order=True only allowed for how='left'")
-
-    if on is None:
-        on_list = []
-    else:
-        if not isinstance(on, list):
-            raise ValueError("on=[] must be None or list")
-        if (ck1 in on) or (ck2 in on):
-            raise ValueError("on=[] should not contain chromosome colnames")
-        _verify_columns(df1, on)
-        _verify_columns(df2, on)
-        on_list = on
-
-    overlap_df_idxs = _overlap_intidxs(
-        df1,
-        df2,
-        how=how,
-        cols1=cols1,
-        cols2=cols2,
-        on=on,
-    )
-
-    # Generate output tables.
-    index_col = return_index if isinstance(return_index, str) else "index"
-    index_col_1 = index_col + suffixes[0]
-    index_col_2 = index_col + suffixes[1]
-    df_index_1 = pd.DataFrame({index_col_1: df1.index[overlap_df_idxs[:, 0]]})
-    df_index_2 = pd.DataFrame({index_col_2: df2.index[overlap_df_idxs[:, 1]]})
-
-    df_overlap = None
+    _verify_columns(df1, [ck1, sk1, ek1])
+    _verify_columns(df2, [ck2, sk2, ek2])
+    
+    # Set default for keep_order
+    if keep_order is None:
+        keep_order = (how == 'left')
+    
+    # Validate keep_order parameter
+    if keep_order and how != 'left':
+        raise ValueError("keep_order can only be used with how='left'")
+    
+    # Store original indices for later use
+    df1_orig_index = df1.index
+    df2_orig_index = df2.index
+    
+    # Get overlap indices
+    overlap_intidxs = _overlap_intidxs(df1, df2, how=how, cols1=cols1, cols2=cols2, on=on)
+    
+    if len(overlap_intidxs) == 0:
+        # No overlaps found, return empty dataframe with appropriate columns
+        out_dfs = []
+        
+        if return_index:
+            index_df = pd.DataFrame({
+                'index' + suffixes[0]: pd.Series([], dtype='int64'),
+                'index' + suffixes[1]: pd.Series([], dtype='int64')
+            })
+            out_dfs.append(index_df)
+        
+        if return_input:
+            # Create empty dataframes with same structure as inputs
+            empty_df1 = df1.iloc[0:0].copy()
+            empty_df1.columns = [col + suffixes[0] for col in empty_df1.columns]
+            empty_df2 = df2.iloc[0:0].copy() 
+            empty_df2.columns = [col + suffixes[1] for col in empty_df2.columns]
+            out_dfs.extend([empty_df1, empty_df2])
+        
+        if return_overlap:
+            overlap_df = pd.DataFrame({
+                'overlap_start': pd.Series([], dtype='int64'),
+                'overlap_end': pd.Series([], dtype='int64')
+            })
+            out_dfs.append(overlap_df)
+        
+        return pd.concat(out_dfs, axis=1) if out_dfs else pd.DataFrame()
+    
+    # Extract indices
+    idx1 = overlap_intidxs[:, 0]
+    idx2 = overlap_intidxs[:, 1]
+    
+    # Handle missing indices (marked as -1)
+    mask_valid_1 = idx1 != -1
+    mask_valid_2 = idx2 != -1
+    
+    out_dfs = []
+    
+    # Add index columns if requested
+    if return_index:
+        index_df1 = pd.Series(df1_orig_index[idx1], name='index' + suffixes[0])
+        index_df1[~mask_valid_1] = pd.NA
+        
+        index_df2 = pd.Series(df2_orig_index[idx2], name='index' + suffixes[1])
+        index_df2[~mask_valid_2] = pd.NA
+        
+        index_df = pd.DataFrame({'index' + suffixes[0]: index_df1, 
+                                'index' + suffixes[1]: index_df2})
+        out_dfs.append(index_df)
+    
+    # Add input dataframes if requested
+    if return_input:
+        # Create df1 part
+        df1_part = df1.iloc[idx1].reset_index(drop=True)
+        df1_part.columns = [col + suffixes[0] for col in df1_part.columns]
+        # Handle missing values
+        df1_part[~mask_valid_1] = pd.NA
+        out_dfs.append(df1_part)
+        
+        # Create df2 part
+        df2_part = df2.iloc[idx2].reset_index(drop=True)
+        df2_part.columns = [col + suffixes[1] for col in df2_part.columns]
+        # Handle missing values
+        df2_part[~mask_valid_2] = pd.NA
+        out_dfs.append(df2_part)
+    
+    # Add overlap coordinates if requested
     if return_overlap:
-        overlap_col = return_overlap if isinstance(return_overlap, str) else "overlap"
-        overlap_col_sk1 = overlap_col + "_" + sk1
-        overlap_col_ek1 = overlap_col + "_" + ek1
-
         overlap_start = np.maximum(
-            df1[sk1].values[overlap_df_idxs[:, 0]],
-            df2[sk2].values[overlap_df_idxs[:, 1]],
+            df1[sk1].values[idx1],
+            df2[sk2].values[idx2]
         )
-
         overlap_end = np.minimum(
-            df1[ek1].values[overlap_df_idxs[:, 0]],
-            df2[ek2].values[overlap_df_idxs[:, 1]],
+            df1[ek1].values[idx1], 
+            df2[ek2].values[idx2]
         )
-
-        df_overlap = pd.DataFrame(
-            {overlap_col_sk1: overlap_start, overlap_col_ek1: overlap_end}
-        )
-
-    df_input_1 = None
-    df_input_2 = None
-    if return_input is True or str(return_input) == "1" or return_input == "left":
-        df_input_1 = df1.iloc[overlap_df_idxs[:, 0]].reset_index(drop=True)
-        df_input_1.columns = [c + suffixes[0] for c in df_input_1.columns]
-    if return_input is True or str(return_input) == "2" or return_input == "right":
-        df_input_2 = df2.iloc[overlap_df_idxs[:, 1]].reset_index(drop=True)
-        df_input_2.columns = [c + suffixes[1] for c in df_input_2.columns]
-
-    # Masking non-overlapping regions if using non-inner joins.
-    if how != "inner":
-        df_index_1[overlap_df_idxs[:, 0] == -1] = None
-        df_index_1 = df_index_1.astype({index_col_1: pd.Int64Dtype()})
-        df_index_2[overlap_df_idxs[:, 1] == -1] = None
-        df_index_2 = df_index_2.astype({index_col_2: pd.Int64Dtype()})
-
-        if df_input_1 is not None:
-            df_input_1[overlap_df_idxs[:, 0] == -1] = None
-            df_input_1 = df_input_1.astype(
-                {
-                    (sk1 + suffixes[0]): pd.Int64Dtype(),
-                    (ek1 + suffixes[0]): pd.Int64Dtype(),
-                }
-            )
-        if df_input_2 is not None:
-            df_input_2[overlap_df_idxs[:, 1] == -1] = None
-            df_input_2 = df_input_2.astype(
-                {
-                    (sk2 + suffixes[1]): pd.Int64Dtype(),
-                    (ek2 + suffixes[1]): pd.Int64Dtype(),
-                }
-            )
-        if df_overlap is not None:
-            df_overlap[
-                (overlap_df_idxs[:, 0] == -1) | (overlap_df_idxs[:, 1] == -1)
-            ] = None
-            df_overlap = df_overlap.astype(
-                {overlap_col_sk1: pd.Int64Dtype(), (overlap_col_ek1): pd.Int64Dtype()}
-            )
-
-    out_df = pd.concat(
-        [df_index_1, df_input_1, df_index_2, df_input_2, df_overlap], axis="columns"
-    )
-    if keep_order:
-        out_df = out_df.sort_values([index_col_1, index_col_2])
-
-    if not return_index:
-        out_df.drop([index_col_1, index_col_2], axis=1, inplace=True)
-
-    out_df.reset_index(drop=True, inplace=True)
-    return out_df
+        
+        # Handle cases where there's no valid overlap
+        invalid_overlap = ~(mask_valid_1 & mask_valid_2)
+        overlap_start[invalid_overlap] = pd.NA
+        overlap_end[invalid_overlap] = pd.NA
+        
+        overlap_df = pd.DataFrame({
+            'overlap_start': overlap_start,
+            'overlap_end': overlap_end
+        })
+        out_dfs.append(overlap_df)
+    
+    # Concatenate all parts
+    result = pd.concat(out_dfs, axis=1)
+    
+    # Handle ordering
+    if keep_order and how == 'left':
+        # Sort by the original order of df1 intervals
+        if return_index:
+            sort_key = result['index' + suffixes[0]]
+        else:
+            # Create a temporary sort key based on df1 indices
+            sort_key = pd.Series(idx1)
+        result = result.iloc[sort_key.argsort()].reset_index(drop=True)
+    
+    return result
 
 
 def cluster(
